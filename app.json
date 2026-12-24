@@ -2,31 +2,75 @@
   "expo": {
     "name": "RemindMe",
     "slug": "RemindMe",
-    "version": "1.0.0",
+    "version": "2.1.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#05040F"
     },
     "ios": {
       "supportsTablet": true
     },
     "android": {
+      "versionCode": 10,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
+        "backgroundColor": "#05040F"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "package": "com.cborrero.RemindMe",
+      "permissions": [
+        "android.permission.USE_EXACT_ALARM",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.VIBRATE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "@react-native-community/datetimepicker"
-    ]
+      [
+        "@react-native-community/datetimepicker",
+        {
+          "android": {
+            "datePicker": {
+              "colorAccent": {
+                "light": "#1F63E0",
+                "dark": "#7FACFF"
+              }
+            },
+            "timePicker": {
+              "numbersSelectorColor": {
+                "light": "#1F63E0",
+                "dark": "#7FACFF"
+              },
+              "headerBackground": {
+                "light": "#1F63E0",
+                "dark": "#173A7D"
+              }
+            }
+          }
+        }
+      ],
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#1F63E0"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "a381c22d-3119-4949-839c-9bdf2b0a8fe5"
+      }
+    }
   }
 }

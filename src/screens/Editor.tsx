@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardSpace } from "../keyboard";
 import { categoryOf, formatDue, move, newId, REPEAT_LABEL } from "../logic";
 import { askForAlerts } from "../notifications";
+import { AddPhotoSheet, PhotoStrip } from "../PhotoViews";
 import { CategoryPicker, RepeatSheet, TimeSheet } from "../sheets";
 import { useStore } from "../store";
 import { space, type, useTheme } from "../theme";
@@ -30,14 +31,14 @@ export function Editor({ initial, onClose, backGuard }: Props) {
   const { data, now, saveReminder, deleteReminder, showSnack } = useStore();
   const exists = data.reminders.some((r) => r.id === initial.id);
   const [r, setR] = useState(initial);
-  const [sheet, setSheet] = useState<"time" | "repeat" | "category" | "leave" | null>(null);
+  const [sheet, setSheet] = useState<"time" | "repeat" | "category" | "photo" | "leave" | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const keyboard = useKeyboardSpace();
   const patch = (p: Partial<Reminder>) => setR((x) => ({ ...x, ...p }));
   const setList = (fn: (l: CheckItem[]) => CheckItem[]) => setR((x) => ({ ...x, checklist: fn(x.checklist) }));
 
   const dirty = JSON.stringify(r) !== JSON.stringify(initial);
-  const filled = !!(r.title.trim() || r.notes.trim() || r.checklist.some((c) => c.title.trim()));
+  const filled = !!(r.title.trim() || r.notes.trim() || r.checklist.some((c) => c.title.trim()) || r.photos?.length);
   const cat = categoryOf(data, r.categoryId);
 
   const save = async () => {
@@ -184,6 +185,18 @@ export function Editor({ initial, onClose, backGuard }: Props) {
                 <Row icon="folder" iconColor={t.category[cat.color]} title={cat.name} value="Category" onPress={() => { Keyboard.dismiss(); setSheet("category"); }} />
               </Card>
               <Card>
+                {r.photos?.length ? (
+                  <PhotoStrip
+                    photos={r.photos}
+                    onAdd={() => setSheet("photo")}
+                    onRemove={(name) => setR((x) => ({ ...x, photos: x.photos?.filter((p) => p !== name) }))}
+                    style={{ padding: space.lg }}
+                  />
+                ) : (
+                  <Row icon="image-plus" title="Add photo" onPress={() => { Keyboard.dismiss(); setSheet("photo"); }} />
+                )}
+              </Card>
+              <Card>
                 <TextInput
                   accessibilityLabel="Notes"
                   multiline
@@ -211,6 +224,7 @@ export function Editor({ initial, onClose, backGuard }: Props) {
       />
       <RepeatSheet visible={sheet === "repeat"} value={r.repeat} onClose={() => setSheet(null)} onPick={(repeat) => patch({ repeat, anchorAt: r.dueAt })} />
       <CategoryPicker visible={sheet === "category"} value={r.categoryId} onClose={() => setSheet(null)} onPick={(categoryId) => patch({ categoryId })} />
+      <AddPhotoSheet visible={sheet === "photo"} onClose={() => setSheet(null)} onAdd={(names) => setR((x) => ({ ...x, photos: [...(x.photos ?? []), ...names] }))} />
       <Sheet title="Save your changes?" visible={sheet === "leave"} onClose={() => setSheet(null)}>
         <View style={{ flexDirection: "row", justifyContent: "space-evenly", paddingTop: space.md }}>
           <TextButton label="Keep editing" onPress={() => setSheet(null)} />

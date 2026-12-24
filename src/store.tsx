@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { completeReminder, DEFAULT_CATEGORY, emptyData, formatDue, insertAt, migrateGroups, newId, reorderSubset } from "./logic";
+import { completeReminder, DEFAULT_CATEGORY, emptyData, formatDue, insertAt, migrateGroups, newId, reorderSubset, usedPhotos } from "./logic";
 import { dismissAlerts, SNOOZE_MINUTES, syncAlarms } from "./notifications";
+import { cleanPhotos } from "./photos";
 import type { Category, Data, Reminder } from "./types";
 
 const KEY = "remindme.v2";
@@ -23,6 +24,8 @@ type Store = {
   reorderReminders: (subset: Reminder[]) => void;
   saveCategory: (c: Omit<Category, "id"> & { id?: string }) => string;
   deleteCategory: (id: string) => void;
+  addCategoryPhotos: (id: string, names: string[]) => void;
+  removeCategoryPhoto: (id: string, name: string) => void;
   reorderCategories: (list: Category[]) => void;
   setSettings: (s: Partial<Data["settings"]>) => void;
 };
@@ -54,6 +57,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         ref.current = d;
         setData(d);
         syncAlarms(d.reminders, true);
+        cleanPhotos(usedPhotos(d));
       })
       .catch((e) => {
         // Never carry on with an empty list: the next save would wipe the real one.
@@ -91,6 +95,8 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
   const actions = useMemo(() => {
     const showSnack = (text: string, undo?: () => void) => setSnack({ id: Date.now() + Math.random(), text, undo });
     const setReminder = (r: Reminder) => update((d) => ({ ...d, reminders: d.reminders.map((x) => (x.id === r.id ? r : x)) }));
+    const setPhotos = (id: string, fn: (p: string[]) => string[]) =>
+      update((d) => ({ ...d, categories: d.categories.map((c) => (c.id === id ? { ...c, photos: fn(c.photos ?? []) } : c)) }));
     const find = (id: string) => ref.current?.reminders.find((r) => r.id === id);
     return {
       showSnack,
@@ -155,9 +161,16 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         const cat = { ...c, id };
         update((d) => ({
           ...d,
-          categories: d.categories.some((x) => x.id === id) ? d.categories.map((x) => (x.id === id ? cat : x)) : [...d.categories, cat],
+          categories: d.categories.some((x) => x.id === id) ? d.categories.map((x) => (x.id === id ? { ...x, ...cat } : x)) : [...d.categories, cat],
         }));
         return id;
+      },
+      addCategoryPhotos: (id: string, names: string[]) => setPhotos(id, (p) => [...p, ...names]),
+      removeCategoryPhoto: (id: string, name: string) => {
+        const index = ref.current?.categories.find((c) => c.id === id)?.photos?.indexOf(name) ?? -1;
+        if (index < 0) return;
+        setPhotos(id, (p) => p.filter((x) => x !== name));
+        showSnack("Photo removed", () => setPhotos(id, (p) => insertAt(p, index, name)));
       },
       deleteCategory: (id: string) => {
         const before = ref.current;

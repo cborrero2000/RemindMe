@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import DraggableFlatList from "react-native-draggable-flatlist";
-import { activeIn, categoryOf, doneIn, move } from "../logic";
+import { activeIn, categoryOf, doneIn, move, starredFirst } from "../logic";
+import { AddPhotoSheet, PhotoStrip } from "../PhotoViews";
 import { QuickAdd } from "../QuickAdd";
 import { ReminderRow } from "../ReminderRow";
 import { CategoryEditor } from "../sheets";
@@ -15,11 +16,21 @@ const SORTS: Record<Sort, string> = { custom: "My order (drag to change)", time:
 
 export function List({ view, onBack, openEditor }: { view: ListView; onBack: () => void; openEditor: (r: Reminder) => void }) {
   const t = useTheme();
-  const { data, now, reorderReminders, setSettings, clearCompleted } = useStore();
+  const { data, now, reorderReminders, setSettings, clearCompleted, addCategoryPhotos, removeCategoryPhoto } = useStore();
   const [collapsed, setCollapsed] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [sorting, setSorting] = useState(false);
+  const [addingPhoto, setAddingPhoto] = useState(false);
   const [editing, setEditing] = useState<Category | undefined>(undefined);
+
+  // A row dropped among the starred ones (or the reverse) goes back to its own group. The drag library only clears
+  // its row positions when the order changes, so show the row where it was dropped for a moment first.
+  const [dropped, setDropped] = useState<Reminder[] | null>(null);
+  useEffect(() => {
+    if (!dropped) return;
+    const timer = setTimeout(() => setDropped(null), 120);
+    return () => clearTimeout(timer);
+  }, [dropped]);
 
   const isDoneView = view.kind === "smart" && view.id === "completed";
   const category = view.kind === "category" ? categoryOf(data, view.id) : null;
@@ -58,22 +69,37 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
         ) : (
           <IconButton icon="sort" label="Sort" onPress={() => setSorting(true)} />
         )}
+        {category && <IconButton icon="image-plus" label="Add photo" onPress={() => setAddingPhoto(true)} />}
         {category && <IconButton icon="pencil-outline" label="Edit category" onPress={() => setEditing(category)} />}
       </TopBar>
       <View style={{ flex: 1 }}>
         <DraggableFlatList
           containerStyle={{ flex: 1 }}
           contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xxl }}
-          data={active}
+          data={dropped ?? active}
           keyExtractor={(r) => r.id}
           keyboardShouldPersistTaps="handled"
           activationDistance={8}
           onScrollOffsetChange={(y) => setCollapsed(y > 64)}
           onDragBegin={() => void buzz.medium()}
           onDragEnd={({ data: list, from, to }) => {
-            if (from !== to) reorderReminders(list);
+            if (from === to) return;
+            reorderReminders(list);
+            if (starredFirst(list).some((r, i) => r.id !== list[i].id)) setDropped(list);
           }}
-          ListHeaderComponent={<BigTitle title={title} subtitle={isDoneView ? `${done.length} completed` : `${active.length} to do`} />}
+          ListHeaderComponent={
+            <View>
+              <BigTitle title={title} subtitle={isDoneView ? `${done.length} completed` : `${active.length} to do`} />
+              {!!category?.photos?.length && (
+                <PhotoStrip
+                  photos={category.photos}
+                  onAdd={() => setAddingPhoto(true)}
+                  onRemove={(name) => removeCategoryPhoto(category.id, name)}
+                  style={{ paddingHorizontal: space.sm, paddingBottom: space.lg }}
+                />
+              )}
+            </View>
+          }
           ListEmptyComponent={
             isDoneView ? (
               done.length ? null : (
@@ -119,6 +145,7 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
           />
         ))}
       </Sheet>
+      {category && <AddPhotoSheet visible={addingPhoto} onClose={() => setAddingPhoto(false)} onAdd={(names) => addCategoryPhotos(category.id, names)} />}
       <CategoryEditor category={editing} onClose={() => setEditing(undefined)} onDeleted={onBack} />
     </Screen>
   );

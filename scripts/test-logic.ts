@@ -87,4 +87,21 @@ test("restoring drops an old date but keeps a future one", () => {
   assert.equal(L.reviveReminder(mk(now + 5), now, null).dueAt, now + 5);
   assert.equal(L.reviveReminder(mk(now - 5), now, now + 9).anchorAt, now + 9);
 });
+test("photos in use", () => {
+  const d = L.emptyData();
+  d.categories[0].photos = ["a"];
+  d.reminders.push(L.makeReminder({ title: "x", photos: ["b", "c"], done: true }), L.makeReminder({ title: "y" }));
+  assert.deepEqual([...L.usedPhotos(d)], ["a", "b", "c"]);
+});
+test("starred items come first in every sort", () => {
+  const d = L.emptyData();
+  for (const [title, starred] of [["d", false], ["c", true], ["b", false], ["a", true]] as const) d.reminders.push(L.makeReminder({ title, starred }));
+  const f = () => L.activeIn(d, { kind: "smart", id: "all" }, Date.now()).map((r) => r.title).join("");
+  assert.equal(f(), "cadb");
+  d.settings.sort = "title";
+  assert.equal(f(), "acbd");
+  d.settings.sort = "custom";
+  d.reminders[1].starred = false; // unstarring returns it to its old place
+  assert.equal(f(), "adcb");
+});
 console.log(`${n} tests passed`);

@@ -176,8 +176,11 @@ export function sortReminders(list: Reminder[], sort: Sort): Reminder[] {
   return l;
 }
 
+/** Starred ones first; within each half the order stays as it was. */
+export const starredFirst = (list: Reminder[]) => [...list.filter((r) => r.starred), ...list.filter((r) => !r.starred)];
+
 export const activeIn = (d: Data, v: View, now: number) =>
-  v.kind === "smart" && v.id === "completed" ? [] : sortReminders(d.reminders.filter((r) => !r.done && inView(r, v, now)), d.settings.sort);
+  v.kind === "smart" && v.id === "completed" ? [] : starredFirst(sortReminders(d.reminders.filter((r) => !r.done && inView(r, v, now)), d.settings.sort));
 export const doneIn = (d: Data, v: View, now: number) =>
   d.reminders.filter((r) => r.done && inView(r, v, now)).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
 
@@ -234,6 +237,9 @@ export function suggestDone(d: Data, v: View, typed: string, now: number): Remin
   }
   return out;
 }
+
+/** Every photo some list still needs. */
+export const usedPhotos = (d: Data) => new Set([...d.categories, ...d.reminders].flatMap((x) => x.photos ?? []));
 
 /** A completed reminder made ready to use again. An old date is replaced by `fallback`. */
 export function reviveReminder(r: Reminder, now: number, fallback: number | null): Reminder {

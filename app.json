@@ -2,7 +2,7 @@
   "expo": {
     "name": "RemindMe",
     "slug": "RemindMe",
-    "version": "2.1.5",
+    "version": "2.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,7 +16,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 10,
+      "versionCode": 11,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-background.png",
@@ -59,6 +59,14 @@
         }
       ],
       "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "RemindMe adds the photos you choose to your lists.",
+          "cameraPermission": "RemindMe uses the camera to add photos to your lists.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-notifications",
         {

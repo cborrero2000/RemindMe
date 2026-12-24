@@ -28,6 +28,8 @@ type Palette = {
   inverseOnSurface: string;
   inversePrimary: string;
   scrim: string;
+  photoBackground: string;
+  onPhoto: string;
   category: Record<CategoryColor, string>;
   onCategory: string;
 };
@@ -56,6 +58,8 @@ const light: Palette = {
   inverseOnSurface: "#F5F5F8",
   inversePrimary: "#A9C6FF",
   scrim: "rgba(0,0,0,0.45)",
+  photoBackground: "#000000",
+  onPhoto: "#FFFFFF",
   category: {
     blue: "#1F63E0",
     green: "#1B7F3B",
@@ -93,6 +97,8 @@ const dark: Palette = {
   inverseOnSurface: "#1B1B1F",
   inversePrimary: "#1F63E0",
   scrim: "rgba(0,0,0,0.65)",
+  photoBackground: "#000000",
+  onPhoto: "#FFFFFF",
   category: {
     blue: "#7FACFF",
     green: "#6FD58B",

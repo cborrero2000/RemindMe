@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
 import Swipeable, { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { categoryOf, formatDue } from "./logic";
+import { photoUri } from "./photos";
 import { useStore } from "./store";
-import { space, useTheme } from "./theme";
+import { shape, space, useTheme } from "./theme";
 import type { Reminder } from "./types";
 import { buzz, Checkbox, Divider, DragHandle, DragRing, groupStyle, Icon, IconName, ripple, Txt } from "./ui";
 
@@ -51,8 +52,8 @@ export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, dr
   if (r.repeat !== "none") meta.push({ icon: "repeat", text: { daily: "Daily", weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" }[r.repeat] });
   if (r.checklist.length) meta.push({ icon: "format-list-checks", text: `${doneChecks}/${r.checklist.length}` });
   if (showCategory) meta.push({ icon: "folder", text: cat.name, color: t.category[cat.color] });
-  const title = r.title || r.checklist[0]?.title || r.notes || "Untitled";
-  const spoken = [title, r.starred && "important", overdue && "overdue", ...meta.map((m) => m.text)].filter(Boolean).join(", ");
+  const title = r.title || r.checklist[0]?.title || r.notes || (r.photos?.length ? "Photo" : "Untitled");
+  const spoken = [title, r.starred && "important", overdue && "overdue", r.photos?.length && "has a photo", ...meta.map((m) => m.text)].filter(Boolean).join(", ");
 
   const action = (side: "left" | "right") => () => (
     <View
@@ -124,6 +125,11 @@ export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, dr
               </View>
             )}
           </Pressable>
+          {!!r.photos?.length && (
+            <Pressable accessible={false} importantForAccessibility="no" onPress={onOpen} onLongPress={drag} delayLongPress={250}>
+              <Image source={{ uri: photoUri(r.photos[0]) }} resizeMethod="resize" style={[styles.photo, { backgroundColor: t.field }]} />
+            </Pressable>
+          )}
           {drag && onMove && <DragHandle drag={drag} label={title} onMove={onMove} />}
         </View>
       </Swipeable>
@@ -138,5 +144,6 @@ const styles = StyleSheet.create({
   body: { flex: 1, minHeight: 64, justifyContent: "center", paddingVertical: space.md, paddingHorizontal: space.xs },
   meta: { flexDirection: "row", flexWrap: "wrap", columnGap: space.md, rowGap: 2, marginTop: 2 },
   metaItem: { flexDirection: "row", alignItems: "center", gap: space.xs, maxWidth: "100%" },
+  photo: { width: 48, height: 48, borderRadius: shape.medium, marginHorizontal: space.xs },
   action: { flex: 1, justifyContent: "center", paddingHorizontal: space.xl },
 });

@@ -2,13 +2,15 @@ import type { CategoryColor } from "./theme";
 
 export type Repeat = "none" | "daily" | "weekly" | "monthly" | "yearly";
 export type CheckItem = { id: string; title: string; done: boolean };
-export type Category = { id: string; name: string; color: CategoryColor };
+export type Category = { id: string; name: string; color: CategoryColor; photos?: string[] };
 export type Reminder = {
   id: string;
   title: string;
   notes: string;
   categoryId: string;
   checklist: CheckItem[];
+  /** File names, see photos.ts. */
+  photos?: string[];
   starred: boolean;
   done: boolean;
   doneAt: number | null;

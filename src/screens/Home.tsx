@@ -116,6 +116,7 @@ export function Home({ alertsOff, openList, openEditor, openSearch, openSettings
                     <Txt v="item" lines={1} style={{ flex: 1 }}>
                       {c.name}
                     </Txt>
+                    {!!c.photos?.length && <Icon name="image-outline" size={18} color={t.onSurfaceVariant} />}
                     <Txt color={t.onSurfaceVariant}>{n}</Txt>
                   </Pressable>
                   {data.categories.length > 1 && <DragHandle drag={drag} label={c.name} onMove={(by) => reorderCategories(move(data.categories, i, i + by))} />}

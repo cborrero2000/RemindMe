@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@android:id/background"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/remindme_background"
+  android:clipToOutline="true"
+  android:orientation="vertical">
+
+  <LinearLayout
+    android:id="@+id/remindme_header"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:background="?android:attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp">
+
+    <ImageView
+      android:id="@+id/remindme_dot"
+      android:layout_width="12dp"
+      android:layout_height="12dp"
+      android:layout_marginEnd="10dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/remindme_dot" />
+
+    <TextView
+      android:id="@+id/remindme_name"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:ellipsize="end"
+      android:fontFamily="sans-serif-medium"
+      android:maxLines="1"
+      android:textColor="@color/remindme_on_surface"
+      android:textSize="17sp" />
+
+    <TextView
+      android:id="@+id/remindme_count"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="8dp"
+      android:textColor="@color/remindme_on_surface_variant"
+      android:textSize="15sp" />
+  </LinearLayout>
+
+  <ListView
+    android:id="@+id/remindme_items"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:clipToPadding="false"
+    android:divider="@null"
+    android:paddingBottom="8dp" />
+
+  <TextView
+    android:id="@+id/remindme_empty"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:gravity="center"
+    android:padding="12dp"
+    android:textColor="@color/remindme_on_surface_variant"
+    android:textSize="15sp" />
+</LinearLayout>

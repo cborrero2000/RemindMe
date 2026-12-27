@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, Share, View } from "react-native";
 import DraggableFlatList from "react-native-draggable-flatlist";
-import { activeIn, categoryOf, doneIn, move, starredFirst } from "../logic";
+import native from "../../modules/remindme-native";
+import { activeIn, categoryOf, doneIn, listText, move, starredFirst } from "../logic";
 import { AddPhotoSheet, PhotoStrip } from "../PhotoViews";
 import { QuickAdd } from "../QuickAdd";
 import { ReminderRow } from "../ReminderRow";
-import { CategoryEditor } from "../sheets";
+import { CategoryEditor, CategoryPicker } from "../sheets";
 import { useStore } from "../store";
 import { space, useTheme } from "../theme";
 import type { Category, Reminder, Sort, View as ListView } from "../types";
@@ -15,9 +16,17 @@ import { SMART } from "./Home";
 const PAGE = 40; // completed rows shown at a time, so a long history opens quickly
 const SORTS: Record<Sort, string> = { custom: "My order (drag to change)", time: "Due time", created: "Newest first", title: "Title, A to Z" };
 
-export function List({ view, onBack, openEditor }: { view: ListView; onBack: () => void; openEditor: (r: Reminder) => void }) {
+type Props = {
+  view: ListView;
+  onBack: () => void;
+  openEditor: (r: Reminder) => void;
+  /** Takes over the Back button while items are being chosen. */
+  backGuard: React.RefObject<(() => boolean) | null>;
+};
+
+export function List({ view, onBack, openEditor, backGuard }: Props) {
   const t = useTheme();
-  const { data, now, reorderReminders, setSettings, clearCompleted, addCategoryPhotos, removeCategoryPhoto } = useStore();
+  const { data, now, reorderReminders, setSettings, clearCompleted, completeMany, moveMany, deleteMany, showSnack, addCategoryPhotos, removeCategoryPhoto } = useStore();
   const end = useListEnd();
   const [collapsed, setCollapsed] = useState(false);
   const [showDone, setShowDone] = useState(false);
@@ -26,6 +35,21 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
   const [sorting, setSorting] = useState(false);
   const [addingPhoto, setAddingPhoto] = useState(false);
   const [editing, setEditing] = useState<Category | undefined>(undefined);
+
+  const [menu, setMenu] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [chosen, setChosen] = useState<Set<string> | null>(null); // null = not choosing
+  const choosing = chosen !== null;
+  useEffect(() => {
+    if (!choosing) return;
+    backGuard.current = () => {
+      setChosen(null);
+      return true;
+    };
+    return () => {
+      backGuard.current = null;
+    };
+  }, [choosing, backGuard]);
 
   // A row dropped among the starred ones (or the reverse) goes back to its own group. The drag library only clears
   // its row positions when the order changes, so show the row where it was dropped for a moment first.
@@ -44,6 +68,27 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
   const expanded = isDoneView || showDone;
   const showCategory = view.kind === "smart";
 
+  const visibleDone = expanded ? done.slice(0, shown) : [];
+  // Something may have been deleted elsewhere (by an alert, for example) since it was chosen.
+  const picked = chosen ? [...active, ...done].filter((r) => chosen.has(r.id)) : [];
+  const all = [...active, ...visibleDone];
+  const select = (r: Reminder) =>
+    chosen
+      ? {
+          on: chosen.has(r.id),
+          toggle: () => {
+            const next = new Set(chosen);
+            if (!next.delete(r.id)) next.add(r.id);
+            setChosen(next);
+          },
+        }
+      : undefined;
+  const act = (fn: (ids: string[]) => void) => () => {
+    fn(picked.map((r) => r.id));
+    setChosen(null);
+  };
+  const allDone = picked.length > 0 && picked.every((r) => r.done);
+
   const footer = (
     <View>
       {!isDoneView && done.length > 0 && (
@@ -61,8 +106,8 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
         </Pressable>
       )}
       {expanded &&
-        done.slice(0, shown).map((r, i) => (
-          <ReminderRow key={r.id} reminder={r} first={i === 0} last={i === Math.min(shown, done.length) - 1} showCategory={showCategory} onOpen={() => openEditor(r)} />
+        visibleDone.map((r, i) => (
+          <ReminderRow key={r.id} reminder={r} select={select(r)} first={i === 0} last={i === visibleDone.length - 1} showCategory={showCategory} onOpen={() => openEditor(r)} />
         ))}
       {expanded && done.length > shown && (
         <Card style={{ marginTop: space.md }}>
@@ -74,15 +119,26 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
 
   return (
     <Screen>
-      <TopBar title={title} onBack={onBack} collapsed={collapsed}>
-        {isDoneView ? (
-          done.length > 0 && <IconButton icon="delete-sweep-outline" label="Delete all completed" onPress={() => setClearing(true)} />
-        ) : (
-          <IconButton icon="sort" label="Sort" onPress={() => setSorting(true)} />
-        )}
-        {category && <IconButton icon="image-plus" label="Add photo" onPress={() => setAddingPhoto(true)} />}
-        {category && <IconButton icon="pencil-outline" label="Edit category" onPress={() => setEditing(category)} />}
-      </TopBar>
+      {chosen ? (
+        <TopBar title={picked.length ? `${picked.length} chosen` : "Choose items"} onBack={() => setChosen(null)} collapsed>
+          <TextButton
+            label={picked.length >= all.length ? "None" : "All"}
+            color={t.primary}
+            onPress={() => setChosen(new Set(picked.length >= all.length ? [] : all.map((r) => r.id)))}
+          />
+        </TopBar>
+      ) : (
+        <TopBar title={title} onBack={onBack} collapsed={collapsed}>
+          {isDoneView ? (
+            done.length > 0 && <IconButton icon="delete-sweep-outline" label="Delete all completed" onPress={() => setClearing(true)} />
+          ) : (
+            <IconButton icon="sort" label="Sort" onPress={() => setSorting(true)} />
+          )}
+          {category && <IconButton icon="image-plus" label="Add photo" onPress={() => setAddingPhoto(true)} />}
+          {category && <IconButton icon="pencil-outline" label="Edit category" onPress={() => setEditing(category)} />}
+          {(active.length > 0 || done.length > 0 || category) && <IconButton icon="dots-vertical" label="More" onPress={() => setMenu(true)} />}
+        </TopBar>
+      )}
       <View style={{ flex: 1 }}>
         <DraggableFlatList
           containerStyle={{ flex: 1 }}
@@ -134,15 +190,62 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
                 last={i === active.length - 1}
                 showCategory={showCategory}
                 onOpen={() => openEditor(item)}
-                drag={active.length > 1 ? drag : undefined}
+                select={select(item)}
+                drag={active.length > 1 && !chosen ? drag : undefined}
                 active={isActive}
                 onMove={(by) => reorderReminders(move(active, i, i + by))}
               />
             );
           }}
         />
-        {!isDoneView && <QuickAdd view={view} onDetails={openEditor} />}
+        {!isDoneView && !chosen && <QuickAdd view={view} onDetails={openEditor} />}
+        {chosen && (
+          <View style={{ flexDirection: "row", justifyContent: "space-evenly", paddingTop: space.sm, paddingBottom: Math.max(end - space.xxl, space.md), backgroundColor: t.background }}>
+            <TextButton label={allDone ? "Not done" : "Complete"} color={t.primary} disabled={!picked.length} onPress={act((ids) => completeMany(ids, !allDone))} />
+            <TextButton label="Move" color={t.primary} disabled={!picked.length} onPress={() => setMoving(true)} />
+            <TextButton label="Delete" color={t.error} disabled={!picked.length} onPress={act(deleteMany)} />
+          </View>
+        )}
       </View>
+      <Sheet title={title} visible={menu} onClose={() => setMenu(false)}>
+        {all.length > 0 && (
+          <Row
+            icon="checkbox-multiple-marked-outline"
+            title="Choose several items"
+            value="Complete, move or delete them together"
+            onPress={() => {
+              setMenu(false);
+              setChosen(new Set());
+            }}
+          />
+        )}
+        {active.length > 0 && (
+          <Row
+            icon="share-variant-outline"
+            title="Send this list"
+            value={`${active.length} to do, as a message`}
+            onPress={() => {
+              setMenu(false);
+              Share.share({ message: listText(title, active) }).catch((e) => {
+                console.warn(e);
+                showSnack("Could not open the share menu");
+              });
+            }}
+          />
+        )}
+        {category && native?.canPin() && (
+          <Row
+            icon="widgets-outline"
+            title="Add to home screen"
+            value="A widget where you can tick items"
+            onPress={() => {
+              setMenu(false);
+              native?.pin(category.id);
+            }}
+          />
+        )}
+      </Sheet>
+      <CategoryPicker visible={moving} value={category?.id ?? ""} onClose={() => setMoving(false)} onPick={(id) => act((ids) => moveMany(ids, id))()} />
       <Sheet title={`Delete all ${done.length} completed?`} visible={clearing} onClose={() => setClearing(false)}>
         <Txt color={t.onSurfaceVariant} style={{ paddingHorizontal: space.xl }}>
           This covers every category. Deleted items are no longer suggested when you type.

@@ -1,12 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { bumpChanged, completeReminder, DEFAULT_CATEGORY, emptyData, formatDue, insertAt, migrateGroups, newId, putBack, reorderSubset, usedPhotos } from "./logic";
+import native from "../modules/remindme-native";
+import { keepCopy, readCopies, type Copy } from "./backup";
+import { bumpChanged, completeReminder, DEFAULT_CATEGORY, emptyData, formatDue, insertAt, migrateGroups, newId, putBack, readData, reorderSubset, usedPhotos, widgetLists } from "./logic";
 import { dismissAlerts, SNOOZE_MINUTES, syncAlarms } from "./notifications";
 import { cleanPhotos, readTarget, recoverPhotos } from "./photos";
+import { palettes } from "./theme";
 import type { Category, Data, PhotoTarget, Reminder } from "./types";
 
 const KEY = "remindme.v2";
+const DAMAGED = "remindme.damaged"; // what could not be read, kept in case it can still be repaired
 export type Snack = { id: number; text: string; undo?: () => void };
 
 type Store = {
@@ -20,6 +24,10 @@ type Store = {
   restoreReminder: (r: Reminder) => void;
   snooze: (id: string) => void;
   deleteReminder: (id: string) => void;
+  completeMany: (ids: string[], done: boolean) => void;
+  moveMany: (ids: string[], categoryId: string) => void;
+  deleteMany: (ids: string[]) => void;
+  replaceAll: (d: Data) => void;
   clearCompleted: (ids: string[]) => void;
   reorderReminders: (subset: Reminder[]) => void;
   saveCategory: (c: Omit<Category, "id"> & { id?: string }) => string;
@@ -32,70 +40,115 @@ type Store = {
 const Ctx = createContext<Store>(null as never);
 export const useStore = () => useContext(Ctx);
 
+/** Shown by the recovery screen when the saved data cannot be read. */
+export type Recovery = { copies: Copy[]; use: (d: Data) => void; retry: () => void };
+
 async function load(): Promise<Data> {
   const raw = await AsyncStorage.getItem(KEY);
-  if (raw) {
-    const d = JSON.parse(raw) as Data;
-    const base = emptyData();
-    return { ...base, ...d, settings: { ...base.settings, ...d.settings } };
-  }
+  if (raw) return readData(JSON.parse(raw));
+  if (readCopies().some((c) => c.data.reminders.length)) throw new Error("The saved lists are gone");
   // First run of version 2. The old "groups" entry is left in place as a backup.
   const old = await AsyncStorage.getItem("groups");
   return old ? migrateGroups(JSON.parse(old)) : emptyData();
 }
 
-export function StoreProvider({ children, fallback }: { children: React.ReactNode; fallback: (error: boolean) => React.ReactNode }) {
+export function StoreProvider({ children, fallback }: { children: React.ReactNode; fallback: (recovery: Recovery | null) => React.ReactNode }) {
   const [data, setData] = useState<Data | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [copies, setCopies] = useState<Copy[] | null>(null); // set when the saved data could not be read
   const [now, setNow] = useState(Date.now());
   const [snack, setSnack] = useState<Snack | null>(null);
   const ref = useRef<Data | null>(null);
-  const actionsRef = useRef<{ addRecovered: (t: PhotoTarget, names: string[]) => void } | null>(null);
+  const actionsRef = useRef<{ addRecovered: (t: PhotoTarget, names: string[]) => void; applyTicks: () => void } | null>(null);
+  const published = useRef("");
+  const applying = useRef(false);
+  const publish = useCallback((d: Data) => {
+    if (!native) return;
+    try {
+      const json = JSON.stringify(widgetLists(d, palettes.light.category, palettes.dark.category, Date.now()));
+      if (json === published.current) return;
+      native.publish(json);
+      published.current = json;
+    } catch (e) {
+      console.warn("Could not update the widgets", e); // must never get in the way of the lists themselves
+    }
+  }, []);
 
-  useEffect(() => {
+  const start = useCallback(() => {
+    setCopies(null);
     load()
       .then(async (d) => {
         const target = await readTarget();
         ref.current = d;
         setData(d);
         syncAlarms(d.reminders, true);
-        const used = usedPhotos(d);
+        publish(d);
+        actionsRef.current?.applyTicks();
+        keepCopy(d);
+        // Pictures of the safety copies are kept too, so going back to one brings them back.
+        const used = new Set([d, ...readCopies().map((c) => c.data)].flatMap((x) => [...usedPhotos(x)]));
         if (target && "draft" in target) target.draft.photos?.forEach((p) => used.add(p));
         cleanPhotos(used);
         if (target) recoverPhotos().then((names) => names.length && actionsRef.current?.addRecovered(target, names)).catch(console.warn);
       })
       .catch((e) => {
         // Never carry on with an empty list: the next save would wipe the real one.
-        console.error(e);
-        setFailed(true);
+        console.warn("Could not read the saved lists", e);
+        setCopies(readCopies());
       });
-  }, []);
+  }, [publish]);
+  useEffect(start, [start]);
+
+  const recover = useCallback(
+    async (d: Data) => {
+      try {
+        const raw = await AsyncStorage.getItem(KEY);
+        if (raw) await AsyncStorage.setItem(DAMAGED, raw);
+      } catch (e) {
+        console.warn(e);
+      }
+      await AsyncStorage.setItem(KEY, JSON.stringify(d)).catch(console.warn);
+      ref.current = d;
+      setData(d);
+      syncAlarms(d.reminders, true);
+      publish(d);
+    },
+    [publish],
+  );
 
   useEffect(() => {
     const refresh = () => {
       setNow(Date.now());
       if (ref.current) syncAlarms(ref.current.reminders);
+      actionsRef.current?.applyTicks();
     };
+    let kept: Data | null = null;
     const timer = setInterval(() => setNow(Date.now()), 30_000);
-    const sub = AppState.addEventListener("change", (s) => s === "active" && refresh());
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") refresh();
+      else if (s === "background" && ref.current && ref.current !== kept) keepCopy((kept = ref.current));
+    });
     return () => {
       clearInterval(timer);
       sub.remove();
     };
   }, []);
 
-  const update = useCallback((fn: (d: Data) => Data) => {
-    if (!ref.current) return;
-    const next = bumpChanged(ref.current, fn(ref.current));
+  const commit = useCallback((next: Data) => {
     ref.current = next;
     setData(next);
     setNow(Date.now());
-    AsyncStorage.setItem(KEY, JSON.stringify(next)).catch((e) => {
-      console.error(e);
-      setSnack({ id: Date.now(), text: "Could not save. Check your phone's free space." });
-    });
     syncAlarms(next.reminders);
-  }, []);
+    publish(next);
+    return AsyncStorage.setItem(KEY, JSON.stringify(next)).then(
+      () => true,
+      (e) => {
+        console.error(e);
+        setSnack({ id: Date.now(), text: "Could not save. Check your phone's free space." });
+        return false;
+      },
+    );
+  }, [publish]);
+  const update = useCallback(async (fn: (d: Data) => Data) => (ref.current ? commit(bumpChanged(ref.current, fn(ref.current))) : false), [commit]);
 
   const actions = useMemo(() => {
     const showSnack = (text: string, undo?: () => void) => setSnack({ id: Date.now() + Math.random(), text, undo });
@@ -103,7 +156,46 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
     const setPhotos = (id: string, fn: (p: string[]) => string[]) =>
       update((d) => ({ ...d, categories: d.categories.map((c) => (c.id === id ? { ...c, photos: fn(c.photos ?? []) } : c)) }));
     const find = (id: string) => ref.current?.reminders.find((r) => r.id === id);
+    /** Changes several reminders in one go (null deletes), with one Undo for all of them. */
+    const changeMany = (ids: string[], message: string, fn: (r: Reminder) => Reminder | null) => {
+      const set = new Set(ids);
+      const before = ref.current?.reminders ?? [];
+      const old = new Map(before.map((r) => [r.id, r]));
+      const saved = update((d) => ({ ...d, reminders: d.reminders.flatMap((r) => (set.has(r.id) ? (fn(r) ?? []) : r)) }));
+      dismissAlerts(...ids);
+      showSnack(message, () => update((d) => ({ ...d, reminders: putBack(d.reminders.map((r) => (set.has(r.id) ? old.get(r.id)! : r)), before, set) })));
+      return saved;
+    };
+    const items = (n: number) => `${n} item${n === 1 ? "" : "s"}`;
     return {
+      completeMany: (ids: string[], done: boolean) =>
+        void changeMany(ids, done ? `${items(ids.length)} completed` : `${items(ids.length)} back on the list`, (r) =>
+          r.done === done ? r : done ? completeReminder(r, Date.now()) : { ...r, done: false, doneAt: null },
+        ),
+      moveMany: (ids: string[], categoryId: string) => {
+        const name = ref.current?.categories.find((c) => c.id === categoryId)?.name ?? "";
+        changeMany(ids, `${items(ids.length)} moved to ${name}`, (r) => ({ ...r, categoryId }));
+      },
+      deleteMany: (ids: string[]) => void changeMany(ids, `${items(ids.length)} deleted`, () => null),
+      /** Items ticked on a home screen widget. The widget forgets them only once they are saved here. */
+      applyTicks: async () => {
+        if (!native || !ref.current || applying.current) return;
+        applying.current = true;
+        try {
+          const ticks = native.ticks();
+          const ids = ticks.filter((id) => find(id)?.done === false);
+          const saved = !ids.length || (await changeMany(ids, `${items(ids.length)} ticked on the home screen`, (r) => completeReminder(r, Date.now())));
+          if (ticks.length && saved) native.clearTicks(ticks);
+        } catch (e) {
+          console.warn(e);
+        }
+        applying.current = false;
+      },
+      replaceAll: (d: Data) => {
+        const before = ref.current;
+        commit(d);
+        showSnack("Backup restored", before ? () => void commit(before) : undefined);
+      },
       showSnack,
       hideSnack: () => setSnack(null),
       saveReminder: (r: Reminder) =>
@@ -145,12 +237,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         dismissAlerts(id);
         showSnack("Reminder deleted", () => update((d) => ({ ...d, reminders: insertAt(d.reminders, index, r) })));
       },
-      clearCompleted: (ids: string[]) => {
-        const gone = new Set(ids);
-        const before = ref.current?.reminders ?? [];
-        update((d) => ({ ...d, reminders: d.reminders.filter((r) => !gone.has(r.id)) }));
-        showSnack(`${ids.length} completed deleted`, () => update((d) => ({ ...d, reminders: putBack(d.reminders, before, gone) })));
-      },
+      clearCompleted: (ids: string[]) => void changeMany(ids, `${ids.length} completed deleted`, () => null),
       reorderReminders: (subset: Reminder[]) => {
         const sorted = ref.current?.settings.sort !== "custom";
         update((d) => ({ ...d, reminders: reorderSubset(d.reminders, subset), settings: { ...d.settings, sort: "custom" } }));
@@ -189,7 +276,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         const index = before.categories.findIndex((c) => c.id === id);
         const cat = before.categories[index];
         const items = before.reminders.filter((r) => r.categoryId === id);
-        items.forEach((r) => dismissAlerts(r.id));
+        dismissAlerts(...items.map((r) => r.id));
         update((d) => ({
           ...d,
           categories: d.categories.filter((c) => c.id !== id),
@@ -202,10 +289,10 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
       reorderCategories: (list: Category[]) => update((d) => ({ ...d, categories: reorderSubset(d.categories, list) })),
       setSettings: (s: Partial<Data["settings"]>) => update((d) => ({ ...d, settings: { ...d.settings, ...s } })),
     };
-  }, [update]);
+  }, [update, commit]);
 
   actionsRef.current = actions;
   const value = useMemo(() => (data ? { data, now, snack, ...actions } : null), [data, now, snack, actions]);
-  if (!value) return <>{fallback(failed)}</>;
+  if (!value) return <>{fallback(copies && { copies, use: recover, retry: start })}</>;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

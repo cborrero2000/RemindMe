@@ -29,7 +29,7 @@ export type Sort = "custom" | "time" | "created" | "title";
 export type Data = {
   categories: Category[];
   reminders: Reminder[];
-  settings: { theme: ThemePref; sort: Sort };
+  settings: { theme: ThemePref; sort: Sort; lastBackup?: number };
 };
 export type SmartView = "today" | "scheduled" | "important" | "noalert" | "all" | "completed";
 export type View = { kind: "smart"; id: SmartView } | { kind: "category"; id: string };

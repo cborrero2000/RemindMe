@@ -38,6 +38,69 @@ export const makeReminder = (p: Partial<Reminder>): Reminder => ({
   ...p,
 });
 
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const time = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
+
+/** Checks saved data and fills in anything missing. Throws when it is not our data at all. */
+export function readData(raw: any): Data {
+  if (!raw || !Array.isArray(raw.categories) || !Array.isArray(raw.reminders)) throw new Error("Not RemindMe data");
+  const base = emptyData();
+  const isColor = (c: unknown) => ["blue", "green", "orange", "red", "purple", "teal", "pink", "gray"].includes(c as string);
+  const categories: Category[] = raw.categories
+    .filter((c: any) => c && typeof c.id === "string")
+    .map((c: any) => ({ ...c, name: text(c.name) || "List", color: isColor(c.color) ? c.color : "blue", ...(c.photos ? { photos: names(c.photos) } : null) }));
+  if (!categories.some((c) => c.id === DEFAULT_CATEGORY)) categories.push(base.categories[0]);
+  const known = new Set(categories.map((c) => c.id));
+  const reminders: Reminder[] = raw.reminders
+    .filter((r: any) => r && typeof r.id === "string")
+    .map((r: any) => ({
+      ...makeReminder({}),
+      ...r,
+      title: text(r.title),
+      notes: text(r.notes),
+      categoryId: known.has(r.categoryId) ? r.categoryId : DEFAULT_CATEGORY,
+      checklist: Array.isArray(r.checklist)
+        ? r.checklist.filter(Boolean).map((c: any) => ({ id: text(c.id) || newId(), title: text(c.title), done: !!c.done }))
+        : [],
+      ...(r.photos ? { photos: names(r.photos) } : null),
+      starred: !!r.starred,
+      done: !!r.done,
+      doneAt: time(r.doneAt),
+      createdAt: time(r.createdAt) ?? 0,
+      dueAt: time(r.dueAt),
+      anchorAt: time(r.anchorAt),
+      repeat: r.repeat in REPEAT_LABEL ? r.repeat : "none",
+      snoozeUntil: time(r.snoozeUntil),
+    }));
+  return { ...base, ...raw, categories, reminders, settings: { ...base.settings, ...raw.settings } };
+}
+
+export type Backup = { app: "RemindMe"; version: 1; savedAt: number; data: Data; photos: Record<string, string> };
+export function readBackup(file: string): Backup {
+  const b = JSON.parse(file.replace(/^\uFEFF/, ""));
+  if (b?.app !== "RemindMe") throw new Error("Not a RemindMe backup");
+  if (b.version !== 1) throw new Error("This backup was made by a newer version");
+  const photos = Object.fromEntries(Object.entries(b.photos ?? {}).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  return { app: "RemindMe", version: 1, savedAt: time(b.savedAt) ?? 0, data: readData(b.data), photos };
+}
+
+/** A list as plain text, for sending in a message. */
+export const listText = (title: string, items: Reminder[]) =>
+  [title, ...items.flatMap((r) => [`\u2022 ${rowTitle(r)}`, ...r.checklist.filter((c) => !c.done && c.title !== rowTitle(r)).map((c) => `   - ${c.title}`)])].join("\n");
+export const rowTitle = (r: Reminder) => r.title || r.checklist[0]?.title || r.notes || (r.photos?.length ? "Photo" : "Untitled");
+
+/** What the home screen widgets need to know. */
+export const widgetLists = (d: Data, light: Record<CategoryColor, string>, dark: Record<CategoryColor, string>, now: number) => ({
+  lists: d.categories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    light: light[c.color],
+    dark: dark[c.color],
+    items: activeIn(d, { kind: "category", id: c.id }, now).map((r) => ({ id: r.id, title: rowTitle(r), due: r.dueAt })),
+  })),
+});
+
 /** Version 1 stored [{id,title,items:[{id,title,done}]}] under "groups". */
 export function migrateGroups(groups: unknown): Data {
   const data = emptyData();

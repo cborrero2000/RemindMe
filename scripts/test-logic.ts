@@ -147,4 +147,34 @@ test("a category moves to the top when its content changes", () => {
   assert.equal(f({ reminders: [] }), "abc"); // several at once
   assert.equal(f({ categories: d.categories.map((c) => ({ ...c, name: "x" })) }), "abc"); // renamed
 });
+test("backup survives a round trip, and other files are refused", () => {
+  const d = L.emptyData();
+  d.categories.push({ id: "w", name: "Walmart", color: "green", photos: ["a.jpg"] });
+  d.reminders = [
+    L.makeReminder({ title: "Milk", categoryId: "w", starred: true, photos: ["b.jpg"], checklist: [{ id: "1", title: "2%", done: true }] }),
+    L.makeReminder({ title: "Pay", dueAt: at(2026, 5, 1, 9), repeat: "monthly" }),
+  ];
+  const b = L.readBackup("\uFEFF" + JSON.stringify({ app: "RemindMe", version: 1, savedAt: 5, data: d, photos: { "a.jpg": "xx" } }));
+  assert.deepEqual(b.data, d);
+  assert.deepEqual(b.photos, { "a.jpg": "xx" });
+  for (const bad of ["", "{", "null", "[]", "{}", JSON.stringify(d), JSON.stringify({ app: "RemindMe", version: 1, data: {} }), JSON.stringify({ app: "RemindMe", version: 2, data: d })])
+    assert.throws(() => L.readBackup(bad));
+});
+test("saved data is repaired without losing items", () => {
+  const d = L.readData({ categories: [null, { id: "x" }], reminders: [null, { id: "1", title: "A", categoryId: "gone", dueAt: "soon", repeat: "hourly" }] });
+  assert.deepEqual(d.categories.map((c) => [c.id, c.name]), [["x", "List"], ["default", "Reminders"]]);
+  assert.deepEqual([d.reminders.length, d.reminders[0].categoryId, d.reminders[0].dueAt, d.reminders[0].repeat], [1, "default", null, "none"]);
+});
+test("list as a message, and lists for the widget", () => {
+  const d = L.emptyData();
+  d.reminders = [
+    L.makeReminder({ title: "Milk" }),
+    L.makeReminder({ title: "Fruit", starred: true, checklist: [{ id: "1", title: "Pears", done: false }, { id: "2", title: "Figs", done: true }] }),
+    L.makeReminder({ title: "Old", done: true }),
+  ];
+  const active = L.activeIn(d, { kind: "category", id: "default" }, 0);
+  assert.equal(L.listText("Shop", active), "Shop\n\u2022 Fruit\n   - Pears\n\u2022 Milk");
+  const colors = { blue: "#111111" } as any;
+  assert.deepEqual(L.widgetLists(d, colors, colors, 0).lists[0].items.map((i) => i.title), ["Fruit", "Milk"]);
+});
 console.log(`${n} tests passed`);

@@ -6,14 +6,16 @@ import { ActivityIndicator, Appearance, AppState, BackHandler, Keyboard, Platfor
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { FadeIn, FadeInDown, FadeOut } from "react-native-reanimated";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import native from "./modules/remindme-native";
 import { useKeyboardSpace } from "./src/keyboard";
 import { alertsAllowed, onAlertAction, setupNotifications } from "./src/notifications";
 import { Editor } from "./src/screens/Editor";
 import { Home } from "./src/screens/Home";
 import { List } from "./src/screens/List";
+import { Recovery } from "./src/screens/Recovery";
 import { Search } from "./src/screens/Search";
 import { Settings } from "./src/screens/Settings";
-import { StoreProvider, useStore } from "./src/store";
+import { StoreProvider, useStore, type Recovery as RecoveryOptions } from "./src/store";
 import { palettes, shape, space, ThemeContext, TOUCH, useTheme } from "./src/theme";
 import type { Reminder, View as ListView } from "./src/types";
 import { Txt } from "./src/ui";
@@ -125,6 +127,18 @@ function Navigator() {
     [toggleReminder, snooze, openEditor],
   );
 
+  // A tap on a home screen widget opens its list.
+  useEffect(() => {
+    const open = () => {
+      const id = native?.takeOpen();
+      if (!id || guard.current || !latest.current.categories.some((c) => c.id === id)) return;
+      setStack((s) => [s[0], { name: "list", view: { kind: "category", id }, key: key.current++ }]);
+    };
+    open();
+    const sub = AppState.addEventListener("change", (s) => s === "active" && open());
+    return () => sub.remove();
+  }, []);
+
   const render = (e: Entry) => {
     const back = () => close(e.key);
     switch (e.name) {
@@ -139,7 +153,7 @@ function Navigator() {
           />
         );
       case "list":
-        return <List view={e.view} onBack={back} openEditor={openEditor} />;
+        return <List view={e.view} onBack={back} openEditor={openEditor} backGuard={guard} />;
       case "editor":
         return <Editor initial={e.initial} onClose={back} backGuard={guard} />;
       case "search":
@@ -194,13 +208,18 @@ function Themed() {
   );
 }
 
-function Loading({ error }: { error: boolean }) {
+function Loading({ recovery }: { recovery: RecoveryOptions | null }) {
   const theme = useColorScheme() === "dark" ? palettes.dark : palettes.light;
   return (
     <ThemeContext.Provider value={theme}>
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.xl, backgroundColor: theme.background }}>
-        {error ? <Txt style={{ textAlign: "center" }}>Your reminders could not be opened. Nothing was changed. Close the app and try again.</Txt> : <ActivityIndicator color={theme.primary} />}
-      </View>
+      <StatusBar style={theme.dark ? "light" : "dark"} />
+      {recovery ? (
+        <Recovery {...recovery} />
+      ) : (
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: theme.background }}>
+          <ActivityIndicator color={theme.primary} />
+        </View>
+      )}
     </ThemeContext.Provider>
   );
 }
@@ -209,7 +228,7 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <StoreProvider fallback={(error) => <Loading error={error} />}>
+        <StoreProvider fallback={(recovery) => <Loading recovery={recovery} />}>
           <Themed />
         </StoreProvider>
       </SafeAreaProvider>

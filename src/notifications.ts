@@ -85,12 +85,12 @@ export function syncAlarms(reminders: Reminder[], force = false) {
     });
 }
 
-/** Clear alerts already showing for a reminder. */
-export async function dismissAlerts(reminderId: string) {
+/** Clear alerts already showing for some reminders. */
+export async function dismissAlerts(...ids: string[]) {
   if (!supported) return;
   try {
     for (const n of await Notifications.getPresentedNotificationsAsync())
-      if (n.request.content.data?.reminderId === reminderId) await Notifications.dismissNotificationAsync(n.request.identifier);
+      if (ids.includes(n.request.content.data?.reminderId as string)) await Notifications.dismissNotificationAsync(n.request.identifier);
   } catch (e) {
     console.warn(e);
   }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="remindme_surface">#19191C</color>
+  <color name="remindme_on_surface">#F6F6F8</color>
+  <color name="remindme_on_surface_variant">#A8ABB5</color>
+  <color name="remindme_outline">#83868F</color>
+  <color name="remindme_primary">#7FACFF</color>
+</resources>

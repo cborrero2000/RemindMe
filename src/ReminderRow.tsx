@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
 import Swipeable, { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
-import { categoryOf, formatDue } from "./logic";
+import { categoryOf, formatDue, rowTitle } from "./logic";
 import { photoUri } from "./photos";
 import { useStore } from "./store";
 import { shape, space, useTheme } from "./theme";
 import type { Reminder } from "./types";
-import { buzz, Checkbox, Divider, DragHandle, DragRing, groupStyle, Icon, IconName, ripple, Txt } from "./ui";
+import { buzz, Checkbox, Divider, DragHandle, DragRing, groupStyle, Icon, IconButton, IconName, ripple, Txt } from "./ui";
 
 type Props = {
   reminder: Reminder;
@@ -17,9 +17,11 @@ type Props = {
   drag?: () => void;
   active?: boolean;
   onMove?: (by: -1 | 1) => void;
+  /** Set while several items are being chosen: a tap chooses instead of opening. */
+  select?: { on: boolean; toggle: () => void };
 };
 
-export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, drag, active, onMove }: Props) {
+export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, drag, active, onMove, select }: Props) {
   const t = useTheme();
   const { data, now, toggleReminder, deleteReminder, saveReminder } = useStore();
   const [ticking, setTicking] = useState(false);
@@ -52,7 +54,7 @@ export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, dr
   if (r.repeat !== "none") meta.push({ icon: "repeat", text: { daily: "Daily", weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" }[r.repeat] });
   if (r.checklist.length) meta.push({ icon: "format-list-checks", text: `${doneChecks}/${r.checklist.length}` });
   if (showCategory) meta.push({ icon: "folder", text: cat.name, color: t.category[cat.color] });
-  const title = r.title || r.checklist[0]?.title || r.notes || (r.photos?.length ? "Photo" : "Untitled");
+  const title = rowTitle(r);
   const spoken = [title, r.starred && "important", overdue && "overdue", r.photos?.length && "has a photo", ...meta.map((m) => m.text)].filter(Boolean).join(", ");
 
   const action = (side: "left" | "right") => () => (
@@ -75,7 +77,7 @@ export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, dr
     <View style={groupStyle(t, first, last, active)}>
       <Swipeable
         ref={swipe}
-        enabled={!active}
+        enabled={!active && !select}
         friction={1.6}
         leftThreshold={72}
         rightThreshold={72}
@@ -93,14 +95,18 @@ export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, dr
         }}
       >
         <View style={[styles.row, { backgroundColor: active ? t.surfaceRaised : t.surface }]}>
-          <Checkbox checked={checked} label={checked ? `Mark ${title} not done` : `Complete ${title}`} onPress={toggle} />
+          {select ? (
+            <IconButton icon={select.on ? "checkbox-marked" : "checkbox-blank-outline"} color={select.on ? t.primary : t.outline} selected={select.on} label={`Choose ${title}`} onPress={select.toggle} />
+          ) : (
+            <Checkbox checked={checked} label={checked ? `Mark ${title} not done` : `Complete ${title}`} onPress={toggle} />
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={spoken}
-            accessibilityHint="Opens the reminder"
+            accessibilityHint={select ? "Chooses the reminder" : "Opens the reminder"}
             accessibilityActions={[{ name: "delete", label: "Delete" }]}
             onAccessibilityAction={(e) => e.nativeEvent.actionName === "delete" && deleteReminder(r.id)}
-            onPress={onOpen}
+            onPress={select ? select.toggle : onOpen}
             onLongPress={drag}
             delayLongPress={250}
             android_ripple={ripple(t)}
@@ -126,7 +132,7 @@ export function ReminderRow({ reminder: r, first, last, showCategory, onOpen, dr
             )}
           </Pressable>
           {!!r.photos?.length && (
-            <Pressable accessible={false} importantForAccessibility="no" onPress={onOpen} onLongPress={drag} delayLongPress={250}>
+            <Pressable accessible={false} importantForAccessibility="no" onPress={select ? select.toggle : onOpen} onLongPress={drag} delayLongPress={250}>
               <Image source={{ uri: photoUri(r.photos[0]) }} resizeMethod="resize" style={[styles.photo, { backgroundColor: t.field }]} />
             </Pressable>
           )}

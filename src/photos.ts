@@ -14,8 +14,29 @@ const folder = () => new Directory(Paths.document, "photos");
 
 export const photoUri = (name: string) => (web ? name : new File(folder(), name).uri);
 
+/** A photo's contents for a backup file, or null when the file is gone. */
+export async function readPhoto(name: string): Promise<string | null> {
+  if (web) return name;
+  const f = new File(folder(), name);
+  return f.exists ? f.base64() : null;
+}
+
+/** Puts a photo from a backup back, unless it is still there. */
+export async function writePhoto(name: string, base64: string) {
+  if (web || !/^[\w-]+\.jpg$/.test(name)) return; // never let a file name point outside our folder
+  const dir = folder();
+  dir.create({ intermediates: true, idempotent: true });
+  const f = new File(dir, name);
+  if (!f.exists) f.write(base64, { encoding: "base64" });
+}
+
+function leftovers(): File[] {
+  const dir = new Directory(Paths.cache, "ImagePicker");
+  return dir.exists ? dir.list().filter((f): f is File => f instanceof File) : [];
+}
+
 /** Shrinks a picture and keeps our own copy, so it survives being deleted from the gallery. */
-async function keep(a: ImagePicker.ImagePickerAsset): Promise<string> {
+async function keep(a: Pick<ImagePicker.ImagePickerAsset, "uri" | "width" | "height">): Promise<string> {
   const context = ImageManipulator.manipulate(a.uri);
   if (Math.max(a.width, a.height) > MAX_SIDE) context.resize(a.width > a.height ? { width: MAX_SIDE } : { height: MAX_SIDE });
   const image = await context.renderAsync();
@@ -33,7 +54,10 @@ export type PhotoSource = "camera" | "gallery";
 export async function pickPhotos(from: PhotoSource, target: PhotoTarget): Promise<string[] | "denied"> {
   if (from === "camera" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return "denied";
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 1 };
-  if (!web) await AsyncStorage.setItem(TARGET, JSON.stringify(target));
+  if (from === "camera" && !web) {
+    for (const f of leftovers()) f.delete();
+    await AsyncStorage.setItem(TARGET, JSON.stringify(target));
+  }
   const result = await (from === "camera"
     ? ImagePicker.launchCameraAsync(options)
     : ImagePicker.launchImageLibraryAsync({ ...options, allowsMultipleSelection: true, orderedSelection: true })
@@ -61,14 +85,18 @@ export async function readTarget(): Promise<PhotoTarget | null> {
   }
 }
 
-/** Photos from a camera or gallery that was open when the phone closed the app. They can arrive a moment after start-up. */
+/**
+ * The photo taken while the phone closed the app. The answer from the camera is lost then, but the picture itself
+ * is still in the image picker's temporary folder, which was emptied before the camera opened.
+ */
 export async function recoverPhotos(): Promise<string[]> {
-  for (let i = 0; i < 10; i++) {
-    const result = await ImagePicker.getPendingResultAsync();
-    if (result && "assets" in result && result.assets) return keepAll(result.assets);
-    await new Promise((done) => setTimeout(done, 400));
+  const names: string[] = [];
+  for (const f of leftovers()) {
+    if (!f.size) continue; // the camera was closed without taking a photo
+    const { width, height } = await ImageManipulator.manipulate(f.uri).renderAsync();
+    names.push(await keep({ uri: f.uri, width, height }));
   }
-  return [];
+  return names;
 }
 
 /** Deletes files no list uses any more. Runs only at start-up, when nothing can still be undone. */

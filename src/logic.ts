@@ -109,6 +109,23 @@ export function completeReminder(r: Reminder, now: number): Reminder {
   return { ...r, done: true, doneAt: now, snoozeUntil: null };
 }
 
+/**
+ * What to store when the editor saves. Only the fields the person changed are taken from `edited`, because
+ * the reminder may have moved on meanwhile (for example Complete was tapped on its alert).
+ */
+export function applyEdit(initial: Reminder, edited: Reminder, latest: Reminder | undefined, now: number): Reminder {
+  const changed = (Object.keys(edited) as (keyof Reminder)[]).filter((k) => JSON.stringify(edited[k]) !== JSON.stringify(initial[k]));
+  const r: Reminder = latest ? { ...latest, ...Object.fromEntries(changed.map((k) => [k, edited[k]])) } : { ...edited };
+  if (!changed.includes("dueAt") && !changed.includes("repeat")) return r;
+  r.snoozeUntil = null;
+  if (!r.dueAt) return r;
+  // A repeat that starts in the past goes straight to its next date instead of showing as overdue.
+  if (r.repeat !== "none" && r.dueAt <= now) r.dueAt = nextOccurrence(r.anchorAt ?? r.dueAt, r.repeat, now);
+  // A new time on a completed reminder means it is wanted again; completed ones never alert.
+  if (r.done && r.dueAt > now) return { ...r, done: false, doneAt: null };
+  return r;
+}
+
 export type Trigger =
   | { kind: "date"; at: number }
   | { kind: "daily"; hour: number; minute: number }
@@ -206,19 +223,29 @@ export function insertAt<T>(list: T[], index: number, item: T): T[] {
   return l;
 }
 
+/** Lower case without accents, so "rustica" finds "Rústica". */
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Undo for a delete: put the items with these ids back where they were in `before`. */
+export function putBack<T extends { id: string }>(now: T[], before: T[], ids: Set<string>): T[] {
+  let l = now;
+  const have = new Set(now.map((x) => x.id));
+  before.forEach((x, i) => {
+    if (ids.has(x.id) && !have.has(x.id)) l = insertAt(l, i, x);
+  });
+  return l;
+}
+
 export const search = (d: Data, q: string) => {
-  const s = q.trim().toLowerCase();
+  const s = plain(q.trim());
   if (!s) return [];
   return d.reminders
-    .filter((r) => [r.title, r.notes, ...r.checklist.map((c) => c.title)].some((t) => t.toLowerCase().includes(s)))
+    .filter((r) => [r.title, r.notes, ...r.checklist.map((c) => c.title)].some((t) => plain(t).includes(s)))
     .sort((a, b) => Number(a.done) - Number(b.done));
 };
 
 const words = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
+  plain(s)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
@@ -236,6 +263,28 @@ export function suggestDone(d: Data, v: View, typed: string, now: number): Remin
     out.push(r);
   }
   return out;
+}
+
+/**
+ * Moves a category to the top when its content changed between `before` and `after`: an item added, edited, ticked,
+ * deleted or moved in, or its photos. Dragging items, renaming, and changes across several categories don't count.
+ */
+export function bumpChanged(before: Data, after: Data): Data {
+  const old = new Map(before.reminders.map((r) => [r.id, r]));
+  const touched = new Set<string>();
+  for (const r of after.reminders) {
+    const o = old.get(r.id);
+    if (o !== r && JSON.stringify(o) !== JSON.stringify(r)) touched.add(r.categoryId);
+    old.delete(r.id);
+  }
+  if (!touched.size) old.forEach((r) => touched.add(r.categoryId)); // what is left was deleted
+  const cats = new Map(before.categories.map((c) => [c.id, c]));
+  for (const c of after.categories) if (cats.has(c.id) && cats.get(c.id)!.photos !== c.photos) touched.add(c.id);
+  if (touched.size !== 1) return after;
+  const [id] = touched;
+  const i = after.categories.findIndex((c) => c.id === id);
+  if (i < 1 || !cats.has(id)) return after; // already first, deleted, or just brought back by Undo
+  return { ...after, categories: move(after.categories, i, 0) };
 }
 
 /** Every photo some list still needs. */

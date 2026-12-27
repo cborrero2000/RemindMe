@@ -22,6 +22,8 @@ export type Reminder = {
   repeat: Repeat;
   snoozeUntil: number | null;
 };
+/** Where a photo being taken belongs. Kept on disk in case the phone closes the app meanwhile. */
+export type PhotoTarget = { categoryId: string } | { draft: Reminder };
 export type ThemePref = "system" | "light" | "dark";
 export type Sort = "custom" | "time" | "created" | "title";
 export type Data = {

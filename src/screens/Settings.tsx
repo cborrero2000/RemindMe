@@ -4,7 +4,7 @@ import appJson from "../../app.json";
 import { useStore } from "../store";
 import { space, useTheme } from "../theme";
 import type { ThemePref } from "../types";
-import { BigTitle, Card, Divider, IconName, Row, Screen, TopBar, Txt } from "../ui";
+import { BigTitle, Card, Divider, IconName, Row, Screen, TopBar, Txt, useListEnd } from "../ui";
 
 const THEMES: { id: ThemePref; name: string; icon: IconName }[] = [
   { id: "system", name: "Same as phone", icon: "cellphone" },
@@ -14,6 +14,7 @@ const THEMES: { id: ThemePref; name: string; icon: IconName }[] = [
 
 export function Settings({ onBack, alertsOff }: { onBack: () => void; alertsOff: boolean }) {
   const t = useTheme();
+  const end = useListEnd();
   const { data, setSettings } = useStore();
   const heading = (s: string) => (
     <Txt v="label" header color={t.onSurfaceVariant} style={{ paddingHorizontal: space.md, paddingTop: space.lg, paddingBottom: space.sm }}>
@@ -23,7 +24,7 @@ export function Settings({ onBack, alertsOff }: { onBack: () => void; alertsOff:
   return (
     <Screen>
       <TopBar onBack={onBack} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xxl }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: end }}>
         <BigTitle title="Settings" />
         {heading("Appearance")}
         <Card>
@@ -52,6 +53,7 @@ export function Settings({ onBack, alertsOff }: { onBack: () => void; alertsOff:
           <Txt>Hold a reminder, or drag its handle, to move it.</Txt>
           <Txt>Swipe left to delete.</Txt>
           <Txt>Swipe right to mark as important.</Txt>
+          <Txt>A category moves to the top when you change what is in it.</Txt>
         </Card>
         <Txt v="meta" color={t.onSurfaceVariant} style={{ textAlign: "center", paddingTop: space.xl }}>
           RemindMe v{appJson.expo.version}

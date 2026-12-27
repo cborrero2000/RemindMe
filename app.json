@@ -2,7 +2,7 @@
   "expo": {
     "name": "RemindMe",
     "slug": "RemindMe",
-    "version": "2.2.0",
+    "version": "2.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,7 +16,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 11,
+      "versionCode": 12,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-background.png",
@@ -35,29 +35,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      [
-        "@react-native-community/datetimepicker",
-        {
-          "android": {
-            "datePicker": {
-              "colorAccent": {
-                "light": "#1F63E0",
-                "dark": "#7FACFF"
-              }
-            },
-            "timePicker": {
-              "numbersSelectorColor": {
-                "light": "#1F63E0",
-                "dark": "#7FACFF"
-              },
-              "headerBackground": {
-                "light": "#1F63E0",
-                "dark": "#173A7D"
-              }
-            }
-          }
-        }
-      ],
+      "./plugins/with-pickers",
       "expo-font",
       [
         "expo-image-picker",

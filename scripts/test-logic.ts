@@ -104,4 +104,47 @@ test("starred items come first in every sort", () => {
   d.reminders[1].starred = false; // unstarring returns it to its old place
   assert.equal(f(), "adcb");
 });
+test("saving an edit keeps what changed meanwhile", () => {
+  const now = at(2026, 5, 1, 12);
+  const old = L.makeReminder({ title: "Pills", dueAt: at(2026, 5, 1, 9), repeat: "daily" });
+  const latest = L.completeReminder(old, now); // Complete tapped on the alert while the editor was open
+  const s = L.applyEdit(old, { ...old, title: "Vitamins" }, latest, now);
+  assert.deepEqual([s.title, s.dueAt], ["Vitamins", at(2026, 5, 2, 9)]);
+  const cleared = L.applyEdit({ ...old, snoozeUntil: 5 }, { ...old, snoozeUntil: 5, dueAt: null, anchorAt: null, repeat: "none" }, undefined, now);
+  assert.deepEqual([cleared.dueAt, cleared.snoozeUntil, L.planTriggers(cleared, now).length], [null, null, 0]);
+});
+test("a repeat started in the past goes to its next date", () => {
+  const now = at(2026, 5, 1, 12), r = L.makeReminder({ title: "x" }), past = at(2026, 5, 1, 9);
+  assert.equal(L.applyEdit(r, { ...r, dueAt: past, anchorAt: past, repeat: "monthly" }, undefined, now).dueAt, at(2026, 6, 1, 9));
+  assert.equal(L.applyEdit(r, { ...r, dueAt: past, anchorAt: past }, undefined, now).dueAt, past);
+});
+test("a new time brings a completed reminder back so it can alert", () => {
+  const now = at(2026, 5, 1, 12), r = L.makeReminder({ title: "x", done: true, doneAt: 1 }), due = at(2026, 5, 2, 9);
+  const s = L.applyEdit(r, { ...r, dueAt: due, anchorAt: due }, r, now);
+  assert.deepEqual([s.done, L.planTriggers(s, now).length], [false, 1]);
+  assert.equal(L.applyEdit(r, { ...r, title: "y" }, r, now).done, true);
+});
+test("undo puts items back in place, search ignores accents", () => {
+  const all = ["a", "b", "c", "d"].map((id) => ({ id }));
+  assert.equal(L.putBack([all[1], all[3]], all, new Set(["a", "c"])).map((x) => x.id).join(""), "abcd");
+  const d = L.emptyData();
+  d.reminders.push(L.makeReminder({ title: "Pizza Rústicas" }));
+  assert.deepEqual([L.search(d, "rustica").length, L.search(d, "RÚSTICA").length], [1, 1]);
+});
+test("a category moves to the top when its content changes", () => {
+  const d = L.emptyData();
+  d.categories = ["a", "b", "c"].map((id) => ({ id, name: id, color: "blue" as const }));
+  const [r1, r2] = [L.makeReminder({ title: "1", categoryId: "b" }), L.makeReminder({ title: "2", categoryId: "c" })];
+  d.reminders = [r1, r2];
+  const f = (next: Partial<typeof d>) => L.bumpChanged(d, { ...d, ...next }).categories.map((c) => c.id).join("");
+  assert.equal(f({ reminders: [r1, { ...r2, done: true }] }), "cab"); // ticked
+  assert.equal(f({ reminders: [r1] }), "cab"); // deleted
+  assert.equal(f({ reminders: [L.makeReminder({ title: "3", categoryId: "b" }), r1, r2] }), "bac"); // added
+  assert.equal(f({ reminders: [{ ...r1, categoryId: "c" }, r2] }), "cab"); // moved to c
+  assert.equal(f({ categories: d.categories.map((c) => (c.id === "c" ? { ...c, photos: ["p"] } : c)) }), "cab");
+  assert.equal(f({ reminders: [r2, r1] }), "abc"); // dragged
+  assert.equal(f({ reminders: [r1, { ...r2 }] }), "abc"); // saved without a change
+  assert.equal(f({ reminders: [] }), "abc"); // several at once
+  assert.equal(f({ categories: d.categories.map((c) => ({ ...c, name: "x" })) }), "abc"); // renamed
+});
 console.log(`${n} tests passed`);

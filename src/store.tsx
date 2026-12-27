@@ -1,10 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { completeReminder, DEFAULT_CATEGORY, emptyData, formatDue, insertAt, migrateGroups, newId, reorderSubset, usedPhotos } from "./logic";
+import { bumpChanged, completeReminder, DEFAULT_CATEGORY, emptyData, formatDue, insertAt, migrateGroups, newId, putBack, reorderSubset, usedPhotos } from "./logic";
 import { dismissAlerts, SNOOZE_MINUTES, syncAlarms } from "./notifications";
-import { cleanPhotos } from "./photos";
-import type { Category, Data, Reminder } from "./types";
+import { cleanPhotos, readTarget, recoverPhotos } from "./photos";
+import type { Category, Data, PhotoTarget, Reminder } from "./types";
 
 const KEY = "remindme.v2";
 export type Snack = { id: number; text: string; undo?: () => void };
@@ -50,14 +50,19 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
   const [now, setNow] = useState(Date.now());
   const [snack, setSnack] = useState<Snack | null>(null);
   const ref = useRef<Data | null>(null);
+  const actionsRef = useRef<{ addRecovered: (t: PhotoTarget, names: string[]) => void } | null>(null);
 
   useEffect(() => {
     load()
-      .then((d) => {
+      .then(async (d) => {
+        const target = await readTarget();
         ref.current = d;
         setData(d);
         syncAlarms(d.reminders, true);
-        cleanPhotos(usedPhotos(d));
+        const used = usedPhotos(d);
+        if (target && "draft" in target) target.draft.photos?.forEach((p) => used.add(p));
+        cleanPhotos(used);
+        if (target) recoverPhotos().then((names) => names.length && actionsRef.current?.addRecovered(target, names)).catch(console.warn);
       })
       .catch((e) => {
         // Never carry on with an empty list: the next save would wipe the real one.
@@ -81,7 +86,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
 
   const update = useCallback((fn: (d: Data) => Data) => {
     if (!ref.current) return;
-    const next = fn(ref.current);
+    const next = bumpChanged(ref.current, fn(ref.current));
     ref.current = next;
     setData(next);
     setNow(Date.now());
@@ -144,12 +149,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         const gone = new Set(ids);
         const before = ref.current?.reminders ?? [];
         update((d) => ({ ...d, reminders: d.reminders.filter((r) => !gone.has(r.id)) }));
-        showSnack(`${ids.length} completed deleted`, () =>
-          update((d) => {
-            const have = new Set(d.reminders.map((r) => r.id));
-            return { ...d, reminders: [...d.reminders, ...before.filter((r) => gone.has(r.id) && !have.has(r.id))] };
-          }),
-        );
+        showSnack(`${ids.length} completed deleted`, () => update((d) => ({ ...d, reminders: putBack(d.reminders, before, gone) })));
       },
       reorderReminders: (subset: Reminder[]) => {
         const sorted = ref.current?.settings.sort !== "custom";
@@ -165,6 +165,17 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         }));
         return id;
       },
+      /** The phone closed the app while the camera was open: put the photo where it was meant to go. */
+      addRecovered: (target: PhotoTarget, names: string[]) => {
+        if ("draft" in target) {
+          const r = { ...target.draft, photos: [...(target.draft.photos ?? []), ...names] };
+          update((d) => ({ ...d, reminders: d.reminders.some((x) => x.id === r.id) ? d.reminders.map((x) => (x.id === r.id ? r : x)) : [r, ...d.reminders] }));
+          showSnack("Your photo and reminder were saved");
+        } else if (ref.current?.categories.some((c) => c.id === target.categoryId)) {
+          setPhotos(target.categoryId, (p) => [...p, ...names]);
+          showSnack("Your photo was saved");
+        }
+      },
       addCategoryPhotos: (id: string, names: string[]) => setPhotos(id, (p) => [...p, ...names]),
       removeCategoryPhoto: (id: string, name: string) => {
         const index = ref.current?.categories.find((c) => c.id === id)?.photos?.indexOf(name) ?? -1;
@@ -178,13 +189,14 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         const index = before.categories.findIndex((c) => c.id === id);
         const cat = before.categories[index];
         const items = before.reminders.filter((r) => r.categoryId === id);
+        items.forEach((r) => dismissAlerts(r.id));
         update((d) => ({
           ...d,
           categories: d.categories.filter((c) => c.id !== id),
           reminders: d.reminders.filter((r) => r.categoryId !== id),
         }));
         showSnack(`"${cat.name}" deleted`, () =>
-          update((d) => ({ ...d, categories: insertAt(d.categories, index, cat), reminders: [...d.reminders, ...items] })),
+          update((d) => ({ ...d, categories: insertAt(d.categories, index, cat), reminders: putBack(d.reminders, before.reminders, new Set(items.map((r) => r.id))) })),
         );
       },
       reorderCategories: (list: Category[]) => update((d) => ({ ...d, categories: reorderSubset(d.categories, list) })),
@@ -192,6 +204,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
     };
   }, [update]);
 
+  actionsRef.current = actions;
   const value = useMemo(() => (data ? { data, now, snack, ...actions } : null), [data, now, snack, actions]);
   if (!value) return <>{fallback(failed)}</>;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

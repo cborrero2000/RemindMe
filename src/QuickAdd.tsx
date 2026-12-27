@@ -48,6 +48,7 @@ export function QuickAdd({ view, onDetails }: { view?: ListView; onDetails: (dra
     reset();
     buzz.light();
     if (r.dueAt && !(await askForAlerts())) showSnack("Saved, but notifications are off, so it won't alert you");
+    else if (r.dueAt && r.dueAt <= Date.now()) showSnack("Saved. That time has already passed, so it won't alert you");
   };
   const suggestions = open ? suggestDone(data, view ?? { kind: "smart", id: "all" }, text, now) : [];
   const restore = async (old: Reminder) => {

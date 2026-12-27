@@ -78,7 +78,10 @@ function Navigator() {
   const guard = useRef<(() => boolean) | null>(null);
   const top = stack[stack.length - 1];
 
+  const pushedAt = useRef(0);
   const push = useCallback((r: Route) => {
+    if (Date.now() - pushedAt.current < 400) return; // a double tap must not open two screens
+    pushedAt.current = Date.now();
     Keyboard.dismiss();
     setStack((s) => [...s, { ...r, key: key.current++ }]);
   }, []);

@@ -6,18 +6,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { photoUri, PhotoSource, pickPhotos } from "./photos";
 import { useStore } from "./store";
 import { shape, space, useTheme } from "./theme";
+import type { PhotoTarget } from "./types";
 import { Icon, IconButton, ripple, Row, Sheet, Txt } from "./ui";
 
 const THUMB = 88;
 const MAX_ZOOM = 5;
 
 /** "Take a photo" or "Choose from gallery". */
-export function AddPhotoSheet({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; onAdd: (names: string[]) => void }) {
+export function AddPhotoSheet({ target, visible, onClose, onAdd }: { target: PhotoTarget; visible: boolean; onClose: () => void; onAdd: (names: string[]) => void }) {
   const { showSnack } = useStore();
   const pick = async (from: PhotoSource) => {
     onClose();
     try {
-      const names = await pickPhotos(from);
+      const names = await pickPhotos(from, target);
       if (names === "denied") showSnack("Allow the camera for RemindMe in your phone's settings to take photos");
       else if (names.length) onAdd(names);
     } catch (e) {

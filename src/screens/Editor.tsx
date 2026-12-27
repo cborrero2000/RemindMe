@@ -3,8 +3,8 @@ import { Keyboard, Pressable, TextInput, TextInputProps, View } from "react-nati
 import DraggableFlatList from "react-native-draggable-flatlist";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardSpace } from "../keyboard";
-import { categoryOf, formatDue, move, newId, REPEAT_LABEL } from "../logic";
-import { askForAlerts } from "../notifications";
+import { applyEdit, categoryOf, formatDue, move, newId, REPEAT_LABEL } from "../logic";
+import { askForAlerts, dismissAlerts } from "../notifications";
 import { AddPhotoSheet, PhotoStrip } from "../PhotoViews";
 import { CategoryPicker, RepeatSheet, TimeSheet } from "../sheets";
 import { useStore } from "../store";
@@ -45,11 +45,16 @@ export function Editor({ initial, onClose, backGuard }: Props) {
     if (!filled) return;
     const checklist = r.checklist.map((c) => ({ ...c, title: c.title.trim() })).filter((c) => c.title);
     const moved = r.dueAt !== initial.dueAt || r.repeat !== initial.repeat;
-    saveReminder({ ...r, title: r.title.trim(), notes: r.notes.trim(), checklist, snoozeUntil: moved ? null : r.snoozeUntil });
+    const latest = data.reminders.find((x) => x.id === r.id);
+    const saved = applyEdit(initial, { ...r, title: r.title.trim(), notes: r.notes.trim(), checklist }, latest, Date.now());
+    saveReminder(saved);
+    if (moved) dismissAlerts(r.id);
     Keyboard.dismiss();
     onClose();
+    if (saved.done) return;
+    if (initial.done && moved) showSnack("Saved, and back on your list");
     if (r.dueAt && !(await askForAlerts())) showSnack("Saved, but notifications are off, so it won't alert you");
-    else if (r.dueAt && r.dueAt <= Date.now() && r.repeat === "none" && moved) showSnack("Saved. That time has already passed, so it won't alert you");
+    else if (saved.dueAt && saved.dueAt <= Date.now() && moved) showSnack("Saved. That time has already passed, so it won't alert you");
   };
   const leave = () => {
     if (dirty && filled) {
@@ -224,7 +229,7 @@ export function Editor({ initial, onClose, backGuard }: Props) {
       />
       <RepeatSheet visible={sheet === "repeat"} value={r.repeat} onClose={() => setSheet(null)} onPick={(repeat) => patch({ repeat, anchorAt: r.dueAt })} />
       <CategoryPicker visible={sheet === "category"} value={r.categoryId} onClose={() => setSheet(null)} onPick={(categoryId) => patch({ categoryId })} />
-      <AddPhotoSheet visible={sheet === "photo"} onClose={() => setSheet(null)} onAdd={(names) => setR((x) => ({ ...x, photos: [...(x.photos ?? []), ...names] }))} />
+      <AddPhotoSheet target={{ draft: r }} visible={sheet === "photo"} onClose={() => setSheet(null)} onAdd={(names) => setR((x) => ({ ...x, photos: [...(x.photos ?? []), ...names] }))} />
       <Sheet title="Save your changes?" visible={sheet === "leave"} onClose={() => setSheet(null)}>
         <View style={{ flexDirection: "row", justifyContent: "space-evenly", paddingTop: space.md }}>
           <TextButton label="Keep editing" onPress={() => setSheet(null)} />

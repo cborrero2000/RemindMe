@@ -1,11 +1,14 @@
 // Photo files live in the app's own folder; lists only remember their names.
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Directory, File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 import { newId } from "./logic";
+import type { PhotoTarget } from "./types";
 
 const web = Platform.OS === "web"; // a browser has no app folder, so there the "name" is the picture itself
+const TARGET = "remindme.photo-target";
 const MAX_SIDE = 2048;
 const folder = () => new Directory(Paths.document, "photos");
 
@@ -27,16 +30,45 @@ async function keep(a: ImagePicker.ImagePickerAsset): Promise<string> {
 
 export type PhotoSource = "camera" | "gallery";
 /** Returns the names of the added photos, or "denied" when the camera is not allowed. */
-export async function pickPhotos(from: PhotoSource): Promise<string[] | "denied"> {
+export async function pickPhotos(from: PhotoSource, target: PhotoTarget): Promise<string[] | "denied"> {
   if (from === "camera" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return "denied";
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 1 };
-  const result =
-    from === "camera"
-      ? await ImagePicker.launchCameraAsync(options)
-      : await ImagePicker.launchImageLibraryAsync({ ...options, allowsMultipleSelection: true, orderedSelection: true });
+  if (!web) await AsyncStorage.setItem(TARGET, JSON.stringify(target));
+  const result = await (from === "camera"
+    ? ImagePicker.launchCameraAsync(options)
+    : ImagePicker.launchImageLibraryAsync({ ...options, allowsMultipleSelection: true, orderedSelection: true })
+  ).finally(() => !web && AsyncStorage.removeItem(TARGET));
+  return keepAll(result.assets ?? []);
+}
+
+/** One unreadable picture must not throw away the others. */
+async function keepAll(assets: ImagePicker.ImagePickerAsset[]): Promise<string[]> {
   const names: string[] = [];
-  for (const a of result.assets ?? []) names.push(await keep(a));
+  let failed: unknown;
+  for (const a of assets) await keep(a).then((n) => names.push(n), (e) => (failed = e));
+  if (failed && !names.length) throw failed;
   return names;
+}
+
+export async function readTarget(): Promise<PhotoTarget | null> {
+  if (web) return null;
+  try {
+    const raw = await AsyncStorage.getItem(TARGET);
+    await AsyncStorage.removeItem(TARGET);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Photos from a camera or gallery that was open when the phone closed the app. They can arrive a moment after start-up. */
+export async function recoverPhotos(): Promise<string[]> {
+  for (let i = 0; i < 10; i++) {
+    const result = await ImagePicker.getPendingResultAsync();
+    if (result && "assets" in result && result.assets) return keepAll(result.assets);
+    await new Promise((done) => setTimeout(done, 400));
+  }
+  return [];
 }
 
 /** Deletes files no list uses any more. Runs only at start-up, when nothing can still be undone. */

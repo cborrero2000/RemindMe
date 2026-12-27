@@ -267,6 +267,9 @@ export function BigTitle({ title, subtitle }: { title: string; subtitle?: string
   );
 }
 
+/** Room at the end of a list that runs behind the phone's navigation bar. */
+export const useListEnd = () => useSafeAreaInsets().bottom + space.xxl;
+
 export function Screen({ children }: { children: React.ReactNode }) {
   const t = useTheme();
   const keyboard = useKeyboardSpace();

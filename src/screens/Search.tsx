@@ -5,10 +5,11 @@ import { ReminderRow } from "../ReminderRow";
 import { useStore } from "../store";
 import { shape, space, type, useTheme } from "../theme";
 import type { Reminder } from "../types";
-import { Empty, IconButton, Screen } from "../ui";
+import { Empty, IconButton, Screen, useListEnd } from "../ui";
 
 export function Search({ onBack, openEditor }: { onBack: () => void; openEditor: (r: Reminder) => void }) {
   const t = useTheme();
+  const end = useListEnd();
   const { data } = useStore();
   const [q, setQ] = useState("");
   const results = search(data, q);
@@ -36,7 +37,7 @@ export function Search({ onBack, openEditor }: { onBack: () => void; openEditor:
           data={results}
           keyExtractor={(r) => r.id}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xxl }}
+          contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: end }}
           renderItem={({ item, index }) => (
             <ReminderRow reminder={item} first={index === 0} last={index === results.length - 1} showCategory onOpen={() => openEditor(item)} />
           )}

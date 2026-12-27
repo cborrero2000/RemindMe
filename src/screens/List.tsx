@@ -9,16 +9,20 @@ import { CategoryEditor } from "../sheets";
 import { useStore } from "../store";
 import { space, useTheme } from "../theme";
 import type { Category, Reminder, Sort, View as ListView } from "../types";
-import { BigTitle, buzz, Empty, Icon, IconButton, Row, Screen, Sheet, TopBar, Txt } from "../ui";
+import { BigTitle, buzz, Card, Empty, Icon, IconButton, Row, Screen, Sheet, TextButton, TopBar, Txt, useListEnd } from "../ui";
 import { SMART } from "./Home";
 
+const PAGE = 40; // completed rows shown at a time, so a long history opens quickly
 const SORTS: Record<Sort, string> = { custom: "My order (drag to change)", time: "Due time", created: "Newest first", title: "Title, A to Z" };
 
 export function List({ view, onBack, openEditor }: { view: ListView; onBack: () => void; openEditor: (r: Reminder) => void }) {
   const t = useTheme();
   const { data, now, reorderReminders, setSettings, clearCompleted, addCategoryPhotos, removeCategoryPhoto } = useStore();
+  const end = useListEnd();
   const [collapsed, setCollapsed] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  const [shown, setShown] = useState(PAGE);
+  const [clearing, setClearing] = useState(false);
   const [sorting, setSorting] = useState(false);
   const [addingPhoto, setAddingPhoto] = useState(false);
   const [editing, setEditing] = useState<Category | undefined>(undefined);
@@ -57,7 +61,14 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
         </Pressable>
       )}
       {expanded &&
-        done.map((r, i) => <ReminderRow key={r.id} reminder={r} first={i === 0} last={i === done.length - 1} showCategory={showCategory} onOpen={() => openEditor(r)} />)}
+        done.slice(0, shown).map((r, i) => (
+          <ReminderRow key={r.id} reminder={r} first={i === 0} last={i === Math.min(shown, done.length) - 1} showCategory={showCategory} onOpen={() => openEditor(r)} />
+        ))}
+      {expanded && done.length > shown && (
+        <Card style={{ marginTop: space.md }}>
+          <Row icon="chevron-down" iconColor={t.primary} title="Show more" value={`${done.length - shown} more completed`} onPress={() => setShown(shown + PAGE)} />
+        </Card>
+      )}
     </View>
   );
 
@@ -65,7 +76,7 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
     <Screen>
       <TopBar title={title} onBack={onBack} collapsed={collapsed}>
         {isDoneView ? (
-          done.length > 0 && <IconButton icon="delete-sweep-outline" label="Delete all completed" onPress={() => clearCompleted(done.map((r) => r.id))} />
+          done.length > 0 && <IconButton icon="delete-sweep-outline" label="Delete all completed" onPress={() => setClearing(true)} />
         ) : (
           <IconButton icon="sort" label="Sort" onPress={() => setSorting(true)} />
         )}
@@ -75,7 +86,7 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
       <View style={{ flex: 1 }}>
         <DraggableFlatList
           containerStyle={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xxl }}
+          contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: isDoneView ? end : space.xxl }}
           data={dropped ?? active}
           keyExtractor={(r) => r.id}
           keyboardShouldPersistTaps="handled"
@@ -132,6 +143,22 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
         />
         {!isDoneView && <QuickAdd view={view} onDetails={openEditor} />}
       </View>
+      <Sheet title={`Delete all ${done.length} completed?`} visible={clearing} onClose={() => setClearing(false)}>
+        <Txt color={t.onSurfaceVariant} style={{ paddingHorizontal: space.xl }}>
+          This covers every category. Deleted items are no longer suggested when you type.
+        </Txt>
+        <View style={{ flexDirection: "row", justifyContent: "space-evenly", paddingTop: space.md }}>
+          <TextButton label="Cancel" onPress={() => setClearing(false)} />
+          <TextButton
+            label="Delete all"
+            color={t.error}
+            onPress={() => {
+              setClearing(false);
+              clearCompleted(done.map((r) => r.id));
+            }}
+          />
+        </View>
+      </Sheet>
       <Sheet title="Sort by" visible={sorting} onClose={() => setSorting(false)}>
         {(Object.keys(SORTS) as Sort[]).map((s) => (
           <Row
@@ -145,7 +172,7 @@ export function List({ view, onBack, openEditor }: { view: ListView; onBack: () 
           />
         ))}
       </Sheet>
-      {category && <AddPhotoSheet visible={addingPhoto} onClose={() => setAddingPhoto(false)} onAdd={(names) => addCategoryPhotos(category.id, names)} />}
+      {category && <AddPhotoSheet target={{ categoryId: category.id }} visible={addingPhoto} onClose={() => setAddingPhoto(false)} onAdd={(names) => addCategoryPhotos(category.id, names)} />}
       <CategoryEditor category={editing} onClose={() => setEditing(undefined)} onDeleted={onBack} />
     </Screen>
   );
